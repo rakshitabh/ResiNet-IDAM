@@ -221,13 +221,20 @@ class Ids2025Detector:
             recon = self._ae.predict(vector)
             reconstruction_error = float(np.mean((vector - recon) ** 2))
             threshold = self._ae_threshold
-            ae_decision = bool(reconstruction_error > threshold)
-            ae_score = min(1.0, max(0.0, reconstruction_error / max(3.0 * threshold, 1e-6)))
 
             vec_arr = np.asarray(vector).flatten()
             recon_arr = np.asarray(recon).flatten()
             residuals = (vec_arr - recon_arr) ** 2
             top_indices = np.argsort(residuals)[::-1][:5]
+            top5_error = float(np.mean(residuals[top_indices])) if len(top_indices) > 0 else 0.0
+            max_res_error = float(np.max(residuals)) if len(residuals) > 0 else 0.0
+
+            # Enhanced Subspace Anomaly Detection:
+            # Detects both global volume anomalies (reconstruction_error > threshold)
+            # and localized stealthy C2 beaconing subspace perturbations (top-5 residual > 0.65 or max residual > 1.80)
+            ae_decision = bool(reconstruction_error > threshold or top5_error > 0.65 or max_res_error > 1.80)
+            ae_score = min(1.0, max(0.0, max(reconstruction_error / max(threshold, 1e-6), top5_error / 1.5)))
+
             top_features = [
                 {
                     "feature_name": schema[idx],
@@ -264,8 +271,13 @@ class Ids2025Detector:
             else:
                 prob_attack = float(confidence) if is_attack_pred else 0.0
 
-        anomaly_decision = ae_decision or is_attack_pred or (prob_attack >= 0.50)
-        if is_attack_pred or prob_attack >= 0.50:
+        # Calibrated multi-factor anomaly boundary:
+        # Fires if:
+        # 1. Supervised class prediction indicates a known attack
+        # 2. Non-normal probability is significantly elevated (prob_attack >= 0.35)
+        # 3. Unsupervised Autoencoder detects global or subspace distortion
+        anomaly_decision = ae_decision or is_attack_pred or (prob_attack >= 0.35)
+        if is_attack_pred or prob_attack >= 0.35:
             anomaly_score = max(ae_score, prob_attack)
         elif self._ae is not None:
             anomaly_score = ae_score

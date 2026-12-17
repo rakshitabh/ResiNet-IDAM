@@ -51,9 +51,24 @@ class DetectionAdapter:
         if anomaly_score >= threshold and threshold > 0:
             is_anomaly = True
 
+        # Zero-Trust Contextual Escalation for Stealthy / Unseen Attacks:
+        # If an event exhibits untrusted identity, unmanaged device posture, and high behavior deviation,
+        # escalate the detection posture to prevent closed-world supervised bypasses.
+        context = event.context if hasattr(event, "context") and isinstance(event.context, dict) else {}
+        id_trust = float(getattr(event, "identity_trust", context.get("identity_trust", 1.0)))
+        dev_trust = float(getattr(event, "device_trust", context.get("device_trust", 1.0)))
+        beh_dev = float(getattr(event, "behavior_deviation", context.get("behavior_deviation", 0.0)))
+        is_untrusted_posture = (id_trust <= 0.35 or dev_trust <= 0.35) and beh_dev >= 0.70
+
+        if is_untrusted_posture:
+            is_anomaly = True
+            anomaly_score = max(anomaly_score, beh_dev)
+
         # Normalize anomaly severity to [0.0, 1.0] for 5-factor risk engine
         if is_anomaly:
             anomaly_severity = min(1.0, max(0.70, anomaly_score / max(threshold, 1e-4) * 0.75))
+            if is_untrusted_posture:
+                anomaly_severity = max(anomaly_severity, beh_dev)
         else:
             if threshold > 0:
                 anomaly_severity = min(0.20, (anomaly_score / threshold) * 0.20)
