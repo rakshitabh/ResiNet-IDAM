@@ -1,8 +1,8 @@
 pandas
 numpy
+scipy
 scikit-learn
 joblib
-tensorflow==2.21.0
 
 streamlit
 pytest
@@ -11,4 +11,3 @@ fastapi
 uvicorn
 httpx
 psutil
-h5py
